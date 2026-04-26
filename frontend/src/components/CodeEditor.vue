@@ -6,8 +6,8 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers, ViewPlugin, Decoration, DecorationSet } from '@codemirror/view'
+import { EditorState, Compartment, StateEffect, StateField, RangeSet } from '@codemirror/state'
+import { EditorView, keymap, lineNumbers, ViewPlugin, Decoration } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { json } from '@codemirror/legacy-modes/mode/javascript'
@@ -84,7 +84,7 @@ function createLineOwnerDecorations(view) {
     }
   }
 
-  return DecorationSet.create(view.state.doc, decorations)
+  return RangeSet.of(decorations)
 }
 
 const lineOwnerPlugin = ViewPlugin.fromClass(
