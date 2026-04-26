@@ -8,19 +8,23 @@
           <span class="toolbar-value">{{ store.fileId }}</span>
         </div>
         <div class="toolbar-group">
+          <span class="toolbar-label">类型:</span>
+          <span class="toolbar-value">{{ sessionTypeLabel }}</span>
+        </div>
+        <div v-if="!store.isFolderSession" class="toolbar-group">
           <span class="toolbar-label">文件:</span>
           <span class="toolbar-value">{{ store.fileName }}</span>
         </div>
-        <div class="toolbar-group">
-          <span class="toolbar-label">类型:</span>
-          <span class="toolbar-value">{{ fileTypeLabel }}</span>
+        <div v-if="store.isFolderSession && store.currentFileInfo" class="toolbar-group">
+          <span class="toolbar-label">当前文件:</span>
+          <span class="toolbar-value">{{ store.currentFileInfo.name }}</span>
         </div>
       </div>
       <div class="header-actions">
         <button class="btn btn-secondary" @click="copyFileId">
           复制ID
         </button>
-        <button class="btn btn-success" @click="downloadFile">
+        <button v-if="!store.isFolderSession || store.currentFileInfo" class="btn btn-success" @click="downloadFile">
           下载文件
         </button>
         <button class="btn btn-danger" @click="leaveSession">
@@ -29,7 +33,36 @@
       </div>
     </header>
 
-    <div class="editor-container">
+    <div v-if="store.isFolderSession" class="path-navigation">
+      <div class="path-breadcrumb">
+        <span 
+          v-for="(segment, index) in pathSegments" 
+          :key="index"
+          class="path-segment"
+          :class="{ clickable: index < pathSegments.length - 1, active: index === pathSegments.length - 1 }"
+          @dblclick="navigateToSegment(index)"
+        >
+          <span v-if="index === 0" class="path-icon">📁</span>
+          <span>{{ segment.name }}</span>
+          <span v-if="index < pathSegments.length - 1" class="path-separator">/</span>
+        </span>
+      </div>
+      <div v-if="store.browsingUsers.length > 0" class="browsing-users">
+        <span class="browsing-label">正在浏览:</span>
+        <div class="browsing-user-list">
+          <span 
+            v-for="user in store.browsingUsers" 
+            :key="user.id"
+            class="browsing-user"
+          >
+            <span class="user-color-dot" :style="{ backgroundColor: user.color }"></span>
+            <span>{{ user.name }}</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="editor-container" :class="{ 'with-path-nav': store.isFolderSession }">
       <main class="editor-main">
         <div class="editor-toolbar">
           <div class="toolbar-group">
@@ -56,48 +89,126 @@
           </div>
         </div>
 
-        <div v-if="!store.isSessionActive" class="empty-state">
-          <div class="empty-state-icon">📄</div>
-          <div class="empty-state-text">会话未加载</div>
-          <div class="empty-state-hint">正在连接到服务器...</div>
-        </div>
+        <template v-if="store.isFolderSession">
+          <div v-if="!store.currentFileInfo" class="folder-browser">
+            <div v-if="store.directoryChildren.length === 0" class="empty-state">
+              <div class="empty-state-icon">📂</div>
+              <div class="empty-state-text">此文件夹为空</div>
+              <div class="empty-state-hint">没有找到支持的文件格式</div>
+            </div>
+            <div v-else class="file-list">
+              <div
+                v-for="item in store.directoryChildren"
+                :key="item.path"
+                class="file-item"
+                :class="{ selected: selectedItemPath === item.path }"
+                @click="selectItem(item)"
+                @dblclick="openItem(item)"
+              >
+                <div class="file-icon">
+                  <span v-if="item.type === 'directory'">📁</span>
+                  <span v-else-if="item.file_type === 'ini'">📋</span>
+                  <span v-else-if="item.file_type === 'json'">📄</span>
+                  <span v-else-if="item.file_type === 'bin'">🔢</span>
+                  <span v-else>📄</span>
+                </div>
+                <div class="file-details">
+                  <div class="file-name">{{ item.name }}</div>
+                  <div class="file-type-label">
+                    {{ item.type === 'directory' ? '文件夹' : (item.file_type ? item.file_type.toUpperCase() : '文件') }}
+                  </div>
+                </div>
+                <div v-if="getUsersForPath(item.path).length > 0" class="file-browsing-users">
+                  <div 
+                    v-for="user in getUsersForPath(item.path)" 
+                    :key="user.id"
+                    class="mini-user-dot"
+                    :style="{ backgroundColor: user.color }"
+                    :title="user.name"
+                  ></div>
+                  <span class="user-count">{{ getUsersForPath(item.path).length }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
 
-        <div v-else-if="store.fileType === 'bin'" class="code-editor-wrapper">
-          <BinaryEditor
-            :content="store.content"
-            :remote-users="store.remoteUsers"
-            :line-locks="store.lineLocks"
-            :current-user="store.currentUser"
-            @cursor-change="handleCursorChange"
-            @content-change="handleContentChange"
-          />
-        </div>
+          <div v-else class="code-editor-wrapper">
+            <BinaryEditor
+              v-if="store.fileType === 'bin'"
+              :content="store.content"
+              :remote-users="store.remoteUsers"
+              :line-locks="store.lineLocks"
+              :current-user="store.currentUser"
+              @cursor-change="handleCursorChange"
+              @content-change="handleContentChange"
+            />
+            <CodeEditor
+              v-else
+              :content="store.content"
+              :file-type="store.fileType"
+              :remote-users="store.remoteUsers"
+              :line-locks="store.lineLocks"
+              :line-owners="store.lineOwners"
+              :user-colors="store.userColors"
+              :current-user="store.currentUser"
+              @cursor-change="handleCursorChange"
+              @content-change="handleContentChange"
+            />
+          </div>
+        </template>
 
-        <div v-else class="code-editor-wrapper">
-          <CodeEditor
-            :content="store.content"
-            :file-type="store.fileType"
-            :remote-users="store.remoteUsers"
-            :line-locks="store.lineLocks"
-            :line-owners="store.lineOwners"
-            :user-colors="store.userColors"
-            :current-user="store.currentUser"
-            @cursor-change="handleCursorChange"
-            @content-change="handleContentChange"
-          />
-        </div>
+        <template v-else>
+          <div v-if="!store.isSessionActive" class="empty-state">
+            <div class="empty-state-icon">📄</div>
+            <div class="empty-state-text">会话未加载</div>
+            <div class="empty-state-hint">正在连接到服务器...</div>
+          </div>
+
+          <div v-else-if="store.fileType === 'bin'" class="code-editor-wrapper">
+            <BinaryEditor
+              :content="store.content"
+              :remote-users="store.remoteUsers"
+              :line-locks="store.lineLocks"
+              :current-user="store.currentUser"
+              @cursor-change="handleCursorChange"
+              @content-change="handleContentChange"
+            />
+          </div>
+
+          <div v-else class="code-editor-wrapper">
+            <CodeEditor
+              :content="store.content"
+              :file-type="store.fileType"
+              :remote-users="store.remoteUsers"
+              :line-locks="store.lineLocks"
+              :line-owners="store.lineOwners"
+              :user-colors="store.userColors"
+              :current-user="store.currentUser"
+              @cursor-change="handleCursorChange"
+              @content-change="handleContentChange"
+            />
+          </div>
+        </template>
       </main>
 
       <aside class="editor-sidebar">
         <div class="file-info">
-          <h3 class="user-list-title">文件信息</h3>
+          <h3 class="user-list-title">会话信息</h3>
           <div class="file-info-row">
-            <span class="file-info-label">文件名</span>
-            <span class="file-info-value">{{ store.fileName }}</span>
+            <span class="file-info-label">会话类型</span>
+            <span class="file-info-value">{{ sessionTypeLabel }}</span>
           </div>
           <div class="file-info-row">
-            <span class="file-info-label">类型</span>
+            <span class="file-info-label">名称</span>
+            <span class="file-info-value">{{ store.fileName }}</span>
+          </div>
+          <div v-if="!store.isFolderSession" class="file-info-row">
+            <span class="file-info-label">文件类型</span>
             <span class="file-info-value">{{ fileTypeLabel }}</span>
+          </div>
+          <div v-if="store.isFolderSession && store.currentFileInfo" class="file-info-row">
+            <span class="file-info-label">当前文件</span>
+            <span class="file-info-value">{{ store.currentFileInfo.name }}</span>
           </div>
           <div class="file-info-row">
             <span class="file-info-label">协作ID</span>
@@ -121,7 +232,10 @@
               {{ user.name }}
               <span v-if="user.isSelf" style="color: #0078d4; font-size: 11px;">(你)</span>
             </span>
-            <span class="user-line">行 {{ user.cursorLine + 1 }}</span>
+            <span v-if="user.currentPath" class="user-path" :title="user.currentPath">
+              {{ truncatePath(user.currentPath) }}
+            </span>
+            <span v-else class="user-line">行 {{ user.cursorLine + 1 }}</span>
           </div>
         </div>
 
@@ -215,13 +329,36 @@ const store = useEditorStore()
 const showJoinModal = ref(false)
 const modalUserName = ref('')
 const showLeaveConfirmModal = ref(false)
+const selectedItemPath = ref(null)
+
+const pathSegments = computed(() => {
+  const path = store.currentPath
+  if (!path || path === '/') {
+    return [{ name: '根目录', path: '/' }]
+  }
+  
+  const parts = path.replace(/^\/|\/$/g, '').split('/')
+  const segments = [{ name: '根目录', path: '/' }]
+  
+  let currentPath = ''
+  for (const part of parts) {
+    currentPath += '/' + part
+    segments.push({ name: part, path: currentPath })
+  }
+  
+  return segments
+})
+
+const sessionTypeLabel = computed(() => {
+  return store.isFolderSession ? '文件夹' : '文件'
+})
 
 const fileTypeLabel = computed(() => {
   const type = store.fileType
   if (type === 'ini') return 'INI 配置文件'
   if (type === 'json') return 'JSON 数据文件'
   if (type === 'bin') return '二进制文件'
-  return type
+  return type || '未知'
 })
 
 const syncStatusText = computed(() => {
@@ -268,6 +405,14 @@ function getNotificationIcon(type) {
   }
 }
 
+function truncatePath(path) {
+  if (!path) return ''
+  if (path.length > 20) {
+    return '...' + path.slice(-17)
+  }
+  return path
+}
+
 function copyFileId() {
   if (store.fileId) {
     navigator.clipboard.writeText(store.fileId).then(() => {
@@ -281,8 +426,16 @@ function downloadFile() {
   if (!store.fileId) return
 
   const link = document.createElement('a')
-  link.href = `/api/download/${store.fileId}`
-  link.download = store.fileName || 'download'
+  let downloadPath = ''
+  let fileName = store.fileName || 'download'
+  
+  if (store.isFolderSession && store.currentFileInfo) {
+    downloadPath = `?path=${encodeURIComponent(store.currentPath)}`
+    fileName = store.currentFileInfo.name
+  }
+  
+  link.href = `/api/download/${store.fileId}${downloadPath}`
+  link.download = fileName
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -312,6 +465,26 @@ async function handleContentChange(newContent, lineNumber = null) {
   } catch (e) {
     console.error('Content update failed:', e)
   }
+}
+
+function selectItem(item) {
+  selectedItemPath.value = item.path
+}
+
+async function openItem(item) {
+  await store.navigateTo(item.path)
+  selectedItemPath.value = null
+}
+
+function navigateToSegment(index) {
+  if (index >= pathSegments.value.length - 1) return
+  
+  const segment = pathSegments.value[index]
+  store.navigateTo(segment.path)
+}
+
+function getUsersForPath(path) {
+  return store.getUsersForPath(path)
 }
 
 async function joinFromModal() {
@@ -356,3 +529,173 @@ onMounted(async () => {
 onUnmounted(() => {
 })
 </script>
+
+<style scoped>
+.path-navigation {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 24px;
+  background: #1e1e1e;
+  border-bottom: 1px solid #3c3c3c;
+}
+
+.path-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.path-segment {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: #858585;
+  transition: background 0.2s;
+}
+
+.path-segment.clickable {
+  cursor: pointer;
+}
+
+.path-segment.clickable:hover {
+  background: #2a2a2a;
+  color: #ccc;
+}
+
+.path-segment.active {
+  color: #4ecdc4;
+  font-weight: 600;
+}
+
+.path-icon {
+  font-size: 16px;
+}
+
+.path-separator {
+  color: #555;
+  margin-left: 4px;
+}
+
+.browsing-users {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.browsing-label {
+  color: #858585;
+}
+
+.browsing-user-list {
+  display: flex;
+  gap: 8px;
+}
+
+.browsing-user {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: #2a2a2a;
+  border-radius: 4px;
+  color: #ccc;
+}
+
+.user-color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.folder-browser {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.file-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #1e1e1e;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+  border: 1px solid transparent;
+}
+
+.file-item:hover {
+  background: #2a2a2a;
+}
+
+.file-item.selected {
+  border-color: #4ecdc4;
+  background: rgba(78, 205, 196, 0.1);
+}
+
+.file-icon {
+  font-size: 24px;
+  width: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-details {
+  flex: 1;
+}
+
+.file-name {
+  font-size: 14px;
+  color: #e0e0e0;
+  font-weight: 500;
+}
+
+.file-type-label {
+  font-size: 12px;
+  color: #858585;
+}
+
+.file-browsing-users {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: #2a2a2a;
+  border-radius: 4px;
+}
+
+.mini-user-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.user-count {
+  font-size: 11px;
+  color: #858585;
+  margin-left: 2px;
+}
+
+.user-path {
+  font-size: 10px;
+  color: #666;
+  font-family: monospace;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

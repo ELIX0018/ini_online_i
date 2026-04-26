@@ -138,6 +138,11 @@ body {
   margin-top: 60px;
 }
 
+.editor-container.with-path-nav {
+  height: calc(100vh - 110px);
+  margin-top: 110px;
+}
+
 .editor-main {
   flex: 1;
   display: flex;

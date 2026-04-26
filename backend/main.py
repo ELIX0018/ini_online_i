@@ -1,13 +1,13 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, HTTPException, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from io import BytesIO
 import json
 from datetime import datetime
 
-from models import FileType, SyncMessage
+from models import FileType, SyncMessage, SessionType, FileNodeType
 from session_manager import SessionManager
 from websocket_manager import WebSocketManager
 from file_parser import FileParser
@@ -36,6 +36,7 @@ class UpdateCursorRequest(BaseModel):
     file_id: str
     user_id: str
     line_number: int
+    path: Optional[str] = None
 
 
 class UpdateContentRequest(BaseModel):
@@ -43,6 +44,13 @@ class UpdateContentRequest(BaseModel):
     user_id: str
     content: Any
     line_number: int = None
+    path: Optional[str] = None
+
+
+class NavigatePathRequest(BaseModel):
+    file_id: str
+    user_id: str
+    path: str
 
 
 @app.post("/upload")
@@ -59,7 +67,40 @@ async def upload_file(file: UploadFile = File(...)):
     
     return {
         "file_id": session.file_id,
-        "file_type": session.file_type.value,
+        "session_type": session.session_type.value,
+        "file_type": session.file_type.value if session.file_type else None,
+        "file_name": session.file_name
+    }
+
+
+@app.post("/upload-folder")
+async def upload_folder(
+    files: List[UploadFile] = File(...),
+    folder_name: str = Form("uploaded_folder")
+):
+    files_info = []
+    
+    for file in files:
+        content = await file.read()
+        relative_path = file.filename or ""
+        
+        files_info.append({
+            "name": file.filename.split("/")[-1] if "/" in file.filename else file.filename,
+            "relative_path": relative_path,
+            "content": content
+        })
+    
+    try:
+        session = session_manager.create_folder_session(
+            folder_name=folder_name,
+            files=files_info
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
+    return {
+        "file_id": session.file_id,
+        "session_type": session.session_type.value,
         "file_name": session.file_name
     }
 
@@ -116,6 +157,113 @@ async def get_session(file_id: str):
     return state
 
 
+@app.get("/directory/{file_id}")
+async def get_directory(file_id: str, path: str = "/"):
+    session = session_manager.get_session(file_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    if session.session_type != SessionType.FOLDER:
+        raise HTTPException(status_code=400, detail="Not a folder session")
+    
+    children = session_manager.get_directory_children(file_id, path)
+    if children is None:
+        raise HTTPException(status_code=404, detail="Directory not found")
+    
+    browsing_users = session_manager.get_users_browsing_path(file_id, path)
+    
+    return {
+        "path": path,
+        "children": children,
+        "browsing_users": browsing_users
+    }
+
+
+@app.get("/file/{file_id}")
+async def get_file(file_id: str, path: str):
+    session = session_manager.get_session(file_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    file_content = session_manager.get_file_content(file_id, path)
+    if file_content is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    
+    browsing_users = session_manager.get_users_browsing_path(file_id, path)
+    
+    return {
+        **file_content,
+        "browsing_users": browsing_users
+    }
+
+
+@app.post("/navigate")
+async def navigate_path(request: NavigatePathRequest):
+    session = session_manager.get_session(request.file_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    if request.user_id not in session.users:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    node = session_manager.get_node_by_path(request.file_id, request.path)
+    if node is None:
+        raise HTTPException(status_code=404, detail="Path not found")
+    
+    user = session.users[request.user_id]
+    old_path = user.current_path
+    
+    if node.type == FileNodeType.DIRECTORY:
+        user.current_path = request.path
+        children = session_manager.get_directory_children(request.file_id, request.path)
+        browsing_users = session_manager.get_users_browsing_path(request.file_id, request.path)
+        
+        await websocket_manager.broadcast_navigate_update(
+            request.file_id,
+            request.user_id,
+            user.name,
+            user.color,
+            request.path,
+            old_path
+        )
+        
+        return {
+            "path": request.path,
+            "type": "directory",
+            "children": children,
+            "browsing_users": browsing_users
+        }
+    else:
+        user.current_path = request.path
+        file_content = session_manager.get_file_content(request.file_id, request.path)
+        browsing_users = session_manager.get_users_browsing_path(request.file_id, request.path)
+        
+        await websocket_manager.broadcast_navigate_update(
+            request.file_id,
+            request.user_id,
+            user.name,
+            user.color,
+            request.path,
+            old_path
+        )
+        
+        return {
+            **file_content,
+            "type": "file",
+            "browsing_users": browsing_users
+        }
+
+
+@app.get("/browsing-users/{file_id}")
+async def get_browsing_users(file_id: str, path: str):
+    session = session_manager.get_session(file_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    users = session_manager.get_users_browsing_path(file_id, path)
+    return {"users": users}
+
+
 @app.post("/cursor")
 async def update_cursor(request: UpdateCursorRequest):
     session = session_manager.get_session(request.file_id)
@@ -127,14 +275,18 @@ async def update_cursor(request: UpdateCursorRequest):
     
     user = session.users[request.user_id]
     
-    session_manager.update_cursor(request.file_id, request.user_id, request.line_number)
+    if request.path:
+        session_manager.update_file_cursor(request.file_id, request.path, request.user_id, request.line_number)
+    else:
+        session_manager.update_cursor(request.file_id, request.user_id, request.line_number)
     
     await websocket_manager.broadcast_cursor_update(
         request.file_id,
         request.user_id,
         user.name,
         user.color,
-        request.line_number
+        request.line_number,
+        request.path
     )
     
     return {"status": "success"}
@@ -151,34 +303,39 @@ async def update_content(request: UpdateContentRequest):
     
     user = session.users[request.user_id]
     
-    if session_manager.update_content(request.file_id, request.content, request.user_id, request.line_number):
+    if session_manager.update_content(request.file_id, request.content, request.user_id, request.line_number, request.path):
         await websocket_manager.broadcast_content_update(
             request.file_id,
             request.user_id,
             user.name,
-            request.content
+            request.content,
+            request.path
         )
-        state = session_manager.get_session_state(request.file_id)
-        return {"status": "success", "line_owners": state.get("line_owners", {})}
+        return {"status": "success"}
     else:
         raise HTTPException(status_code=403, detail="Failed to update content")
 
 
 @app.get("/download/{file_id}")
-async def download_file(file_id: str):
+async def download_file(file_id: str, path: str = None):
     session = session_manager.get_session(file_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     
-    file_bytes = session_manager.get_file_bytes(file_id)
+    file_bytes = session_manager.get_file_bytes(file_id, path)
     if not file_bytes:
         raise HTTPException(status_code=500, detail="Failed to generate file")
+    
+    filename = session.file_name
+    if path:
+        path_parts = path.replace("\\", "/").split("/")
+        filename = path_parts[-1] if path_parts else session.file_name
     
     return StreamingResponse(
         BytesIO(file_bytes),
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f"attachment; filename={session.file_name}"
+            "Content-Disposition": f"attachment; filename={filename}"
         }
     )
 
@@ -218,14 +375,20 @@ async def websocket_endpoint(websocket: WebSocket, file_id: str, user_id: str):
             
             elif message_data.get("type") == "cursor_update":
                 line_number = message_data.get("line_number", 0)
-                session_manager.update_cursor(file_id, user_id, line_number)
+                path = message_data.get("path")
+                
+                if path:
+                    session_manager.update_file_cursor(file_id, path, user_id, line_number)
+                else:
+                    session_manager.update_cursor(file_id, user_id, line_number)
                 
                 await websocket_manager.broadcast_cursor_update(
                     file_id,
                     user_id,
                     user.name,
                     user.color,
-                    line_number
+                    line_number,
+                    path
                 )
             
             elif message_data.get("type") == "sync_request":
@@ -239,6 +402,23 @@ async def websocket_endpoint(websocket: WebSocket, file_id: str, user_id: str):
                         timestamp=datetime.now()
                     )
                     await websocket_manager.send_to_user(sync_message, user_id, file_id)
+            
+            elif message_data.get("type") == "navigate":
+                path = message_data.get("path", "/")
+                node = session_manager.get_node_by_path(file_id, path)
+                
+                if node:
+                    old_path = user.current_path
+                    user.current_path = path
+                    
+                    await websocket_manager.broadcast_navigate_update(
+                        file_id,
+                        user_id,
+                        user.name,
+                        user.color,
+                        path,
+                        old_path
+                    )
     
     except WebSocketDisconnect:
         websocket_manager.disconnect(file_id, user_id)

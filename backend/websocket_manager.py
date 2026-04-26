@@ -63,7 +63,8 @@ class WebSocketManager:
         user_id: str,
         user_name: str,
         user_color: str,
-        line_number: int
+        line_number: int,
+        path: str = None
     ):
         message = SyncMessage(
             type="cursor_update",
@@ -72,7 +73,8 @@ class WebSocketManager:
             data={
                 "user_name": user_name,
                 "user_color": user_color,
-                "line_number": line_number
+                "line_number": line_number,
+                "path": path
             },
             timestamp=datetime.now()
         )
@@ -84,7 +86,8 @@ class WebSocketManager:
         file_id: str,
         user_id: str,
         user_name: str,
-        content: any
+        content: any,
+        path: str = None
     ):
         message = SyncMessage(
             type="content_update",
@@ -92,7 +95,32 @@ class WebSocketManager:
             user_id=user_id,
             data={
                 "user_name": user_name,
-                "content": content
+                "content": content,
+                "path": path
+            },
+            timestamp=datetime.now()
+        )
+        
+        await self.broadcast_to_file(message, file_id, exclude_user_id=user_id)
+
+    async def broadcast_navigate_update(
+        self,
+        file_id: str,
+        user_id: str,
+        user_name: str,
+        user_color: str,
+        new_path: str,
+        old_path: str = None
+    ):
+        message = SyncMessage(
+            type="navigate_update",
+            file_id=file_id,
+            user_id=user_id,
+            data={
+                "user_name": user_name,
+                "user_color": user_color,
+                "new_path": new_path,
+                "old_path": old_path
             },
             timestamp=datetime.now()
         )
