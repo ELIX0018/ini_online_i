@@ -6,8 +6,8 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { EditorState, Compartment } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state'
+import { EditorView, keymap, lineNumbers, ViewPlugin, Decoration, DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { json } from '@codemirror/legacy-modes/mode/javascript'
@@ -31,11 +31,79 @@ const props = defineProps({
     type: Object,
     default: () => ({})
   },
+  lineOwners: {
+    type: Object,
+    default: () => ({})
+  },
+  userColors: {
+    type: Object,
+    default: () => ({})
+  },
   currentUser: {
     type: Object,
     default: null
   }
 })
+
+const updateLineOwnersEffect = StateEffect.define()
+
+const lineOwnerField = StateField.define({
+  create() {
+    return { lineOwners: {}, userColors: {} }
+  },
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(updateLineOwnersEffect)) {
+        return {
+          lineOwners: effect.value.lineOwners,
+          userColors: effect.value.userColors
+        }
+      }
+    }
+    return value
+  }
+})
+
+function createLineOwnerDecorations(view) {
+  const decorations = []
+  const { lineOwners, userColors } = view.state.field(lineOwnerField, false) || { lineOwners: {}, userColors: {} }
+
+  for (let i = 1; i <= view.state.doc.lines; i++) {
+    const line = view.state.doc.line(i)
+    const lineNumber = i - 1
+    const ownerId = lineOwners[lineNumber]
+
+    if (ownerId && userColors[ownerId]) {
+      const color = userColors[ownerId]
+      const deco = Decoration.line({
+        attributes: {
+          style: `--user-color: ${color}; color: ${color} !important`
+        }
+      })
+      decorations.push(deco.range(line.from, line.from))
+    }
+  }
+
+  return DecorationSet.create(view.state.doc, decorations)
+}
+
+const lineOwnerPlugin = ViewPlugin.fromClass(
+  class {
+    constructor(view) {
+      this.decorations = createLineOwnerDecorations(view)
+    }
+
+    update(update) {
+      if (update.docChanged || update.selectionSet || 
+          update.transactions.some(t => t.effects.some(e => e.is(updateLineOwnersEffect)))) {
+        this.decorations = createLineOwnerDecorations(update.view)
+      }
+    }
+  },
+  {
+    decorations: v => v.decorations
+  }
+)
 
 const emit = defineEmits(['cursor-change', 'content-change'])
 
@@ -160,11 +228,12 @@ const customTheme = EditorView.theme({
     height: '100%'
   },
   '.cm-content': {
-    padding: '4px 0'
+    padding: '2px 0'
   },
   '.cm-line': {
     position: 'relative',
-    paddingLeft: '4px'
+    paddingLeft: '4px',
+    lineHeight: '1.4'
   },
   '.cm-gutters': {
     backgroundColor: '#1e1e1e',
@@ -172,8 +241,19 @@ const customTheme = EditorView.theme({
   },
   '.cm-gutterElement': {
     padding: '0 8px'
+  },
+  '.cm-scroller': {
+    overflow: 'auto'
   }
 }, { dark: true })
+
+function createUserColorTheme() {
+  return EditorView.theme({
+    '.cm-line': {
+      color: 'var(--user-color, inherit)'
+    }
+  }, { dark: true })
+}
 
 function isLineLocked(lineNumber) {
   const lockUser = props.lineLocks[lineNumber]
@@ -183,11 +263,11 @@ function isLineLocked(lineNumber) {
 }
 
 const cursorListener = EditorView.updateListener.of((update) => {
-  if (update.selectionSet) {
-    const state = update.view.state
-    const cursorPos = state.selection.main.head
-    const lineNumber = state.doc.lineAt(cursorPos).number - 1
+  const state = update.view.state
+  const cursorPos = state.selection.main.head
+  const lineNumber = state.doc.lineAt(cursorPos).number - 1
 
+  if (update.selectionSet) {
     if (lineNumber !== lastCursorLine) {
       lastCursorLine = lineNumber
       emit('cursor-change', lineNumber)
@@ -195,14 +275,15 @@ const cursorListener = EditorView.updateListener.of((update) => {
   }
 
   if (update.docChanged && !isUpdating) {
-    const newText = update.view.state.doc.toString()
+    const newText = state.doc.toString()
     const parsedContent = parseContent(newText, props.fileType)
-    emit('content-change', parsedContent)
+    emit('content-change', parsedContent, lineNumber)
   }
 })
 
 function createEditor() {
   const contentStr = contentToString(props.content, props.fileType)
+  const userColorTheme = createUserColorTheme()
 
   const extensions = [
     lineNumbers(),
@@ -210,8 +291,11 @@ function createEditor() {
     keymap.of([...defaultKeymap, ...historyKeymap]),
     syntaxHighlighting(defaultHighlightStyle),
     themeCompartment.of(oneDark),
+    userColorTheme,
     cursorListener,
-    EditorView.lineWrapping
+    EditorView.lineWrapping,
+    lineOwnerField,
+    lineOwnerPlugin
   ]
 
   if (props.fileType === 'json') {
@@ -226,6 +310,23 @@ function createEditor() {
   view = new EditorView({
     state,
     parent: editorRef.value
+  })
+
+  if (props.lineOwners && Object.keys(props.lineOwners).length > 0) {
+    updateLineOwnersInEditor()
+  }
+}
+
+function updateLineOwnersInEditor() {
+  if (!view) return
+
+  const effect = updateLineOwnersEffect.of({
+    lineOwners: props.lineOwners || {},
+    userColors: props.userColors || {}
+  })
+
+  view.dispatch({
+    effects: effect
   })
 }
 
@@ -259,6 +360,12 @@ watch(() => props.content, () => {
 
 watch(() => props.remoteUsers, () => {
   console.log('Remote users updated:', props.remoteUsers)
+}, { deep: true })
+
+watch(() => [props.lineOwners, props.userColors], () => {
+  if (view) {
+    updateLineOwnersInEditor()
+  }
 }, { deep: true })
 
 onMounted(() => {

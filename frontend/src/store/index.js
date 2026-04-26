@@ -7,6 +7,8 @@ export const useEditorStore = defineStore('editor', () => {
   const sessionState = ref(null)
   const remoteUsers = ref([])
   const lineLocks = ref({})
+  const lineOwners = ref({})
+  const userColors = ref({})
   const content = ref(null)
   const fileType = ref(null)
   const fileName = ref(null)
@@ -16,6 +18,7 @@ export const useEditorStore = defineStore('editor', () => {
   const lastSyncTime = ref(null)
   const ws = ref(null)
   const syncInterval = ref(null)
+  const notificationMessage = ref(null)
 
   const isSessionActive = computed(() => !!sessionState.value)
   const allUsers = computed(() => {
@@ -110,6 +113,8 @@ export const useEditorStore = defineStore('editor', () => {
     fileType.value = state.file_type
     fileName.value = state.file_name
     lineLocks.value = state.line_locks || {}
+    lineOwners.value = state.line_owners || {}
+    userColors.value = state.user_colors || {}
 
     remoteUsers.value = (state.users || [])
       .filter(u => currentUser.value && u.id !== currentUser.value.id)
@@ -197,6 +202,9 @@ export const useEditorStore = defineStore('editor', () => {
       case 'user_leave':
         handleUserLeave(message)
         break
+      case 'last_user_leave':
+        handleLastUserLeave(message)
+        break
     }
   }
 
@@ -255,6 +263,14 @@ export const useEditorStore = defineStore('editor', () => {
     }
   }
 
+  function handleLastUserLeave(message) {
+    notificationMessage.value = {
+      type: 'warning',
+      message: message.data?.message || '当前会话已无用户在线，会话即将关闭',
+      userName: message.data?.user_name
+    }
+  }
+
   function sendCursorUpdate(lineNumber) {
     if (!ws.value || ws.value.readyState !== WebSocket.OPEN) {
       return
@@ -272,7 +288,7 @@ export const useEditorStore = defineStore('editor', () => {
     ws.value.send(JSON.stringify(message))
   }
 
-  async function sendContentUpdate(newContent) {
+  async function sendContentUpdate(newContent, lineNumber = null) {
     if (!sessionFileId.value || !currentUser.value) {
       return
     }
@@ -280,11 +296,16 @@ export const useEditorStore = defineStore('editor', () => {
     syncStatus.value = 'syncing'
 
     try {
-      await axios.post(`${API_BASE}/content`, {
+      const response = await axios.post(`${API_BASE}/content`, {
         file_id: sessionFileId.value,
         user_id: currentUser.value.id,
-        content: newContent
+        content: newContent,
+        line_number: lineNumber
       })
+
+      if (response.data.line_owners) {
+        lineOwners.value = response.data.line_owners
+      }
 
       content.value = newContent
       syncStatus.value = 'synced'
@@ -326,11 +347,17 @@ export const useEditorStore = defineStore('editor', () => {
     return remoteUsers.value.find(u => u.id === userId)
   }
 
+  function clearNotification() {
+    notificationMessage.value = null
+  }
+
   return {
     currentUser,
     sessionState,
     remoteUsers,
     lineLocks,
+    lineOwners,
+    userColors,
     content,
     fileType,
     fileName,
@@ -338,6 +365,7 @@ export const useEditorStore = defineStore('editor', () => {
     isConnected,
     syncStatus,
     lastSyncTime,
+    notificationMessage,
     isSessionActive,
     allUsers,
     uploadFile,
@@ -347,6 +375,7 @@ export const useEditorStore = defineStore('editor', () => {
     sendCursorUpdate,
     sendContentUpdate,
     isLineLocked,
-    getLineOwner
+    getLineOwner,
+    clearNotification
   }
 })
