@@ -7,31 +7,94 @@
 
     <div class="home-content">
       <div class="card">
-        <h2 class="card-title">上传文件</h2>
-        <p class="form-help" style="margin-bottom: 16px;">
-          支持上传 .ini、.json、.bin 文件，上传后将生成一个协作ID
-        </p>
-
-        <div
-          class="upload-area"
-          @click="triggerFileInput"
-          @dragover.prevent="handleDragOver"
-          @dragleave="handleDragLeave"
-          @drop.prevent="handleDrop"
-          :class="{ dragover: isDragOver }"
-        >
-          <div class="upload-icon">📁</div>
-          <div class="upload-text">点击或拖拽文件到此处</div>
-          <div class="upload-hint">支持 .ini, .json, .bin 文件</div>
+        <div class="upload-tabs">
+          <button
+            class="tab-btn"
+            :class="{ active: uploadMode === 'file' }"
+            @click="uploadMode = 'file'"
+          >
+            上传文件
+          </button>
+          <button
+            class="tab-btn"
+            :class="{ active: uploadMode === 'folder' }"
+            @click="uploadMode = 'folder'"
+          >
+            上传文件夹
+          </button>
         </div>
 
-        <input
-          type="file"
-          ref="fileInput"
-          class="file-input-hidden"
-          @change="handleFileSelect"
-          accept=".ini,.json,.bin"
-        />
+        <template v-if="uploadMode === 'file'">
+          <p class="form-help" style="margin-bottom: 16px;">
+            支持上传 .ini、.json、.bin 文件，上传后将生成一个协作ID
+          </p>
+
+          <div
+            class="upload-area"
+            @click="triggerFileInput"
+            @dragover.prevent="handleDragOver"
+            @dragleave="handleDragLeave"
+            @drop.prevent="handleDrop"
+            :class="{ dragover: isDragOver }"
+          >
+            <div class="upload-icon">📁</div>
+            <div class="upload-text">点击或拖拽文件到此处</div>
+            <div class="upload-hint">支持 .ini, .json, .bin 文件</div>
+          </div>
+
+          <input
+            type="file"
+            ref="fileInput"
+            class="file-input-hidden"
+            @change="handleFileSelect"
+            accept=".ini,.json,.bin"
+          />
+        </template>
+
+        <template v-else>
+          <p class="form-help" style="margin-bottom: 16px;">
+            上传包含 .ini、.json、.bin 文件的文件夹，支持子目录懒加载
+          </p>
+
+          <div
+            class="upload-area"
+            @click="triggerFolderInput"
+            @dragover.prevent="handleFolderDragOver"
+            @dragleave="handleFolderDragLeave"
+            @drop.prevent="handleFolderDrop"
+            :class="{ dragover: isFolderDragOver }"
+          >
+            <div class="upload-icon">📂</div>
+            <div class="upload-text">点击或拖拽文件夹到此处</div>
+            <div class="upload-hint">支持包含 .ini, .json, .bin 文件的文件夹</div>
+          </div>
+
+          <input
+            type="file"
+            ref="folderInput"
+            class="file-input-hidden"
+            @change="handleFolderSelect"
+            webkitdirectory
+            directory
+          />
+
+          <div v-if="pendingFiles.length > 0" class="form-group" style="margin-top: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span class="form-label">已选择 {{ pendingFiles.length }} 个文件</span>
+              <button class="btn btn-secondary btn-sm" @click="clearPendingFiles">
+                清除
+              </button>
+            </div>
+            <div class="file-list">
+              <div v-for="file in pendingFiles.slice(0, 10)" :key="file.webkitRelativePath || file.name" class="file-item">
+                <span>{{ file.webkitRelativePath || file.name }}</span>
+              </div>
+              <div v-if="pendingFiles.length > 10" class="file-item">
+                <span>... 还有 {{ pendingFiles.length - 10 }} 个文件</span>
+              </div>
+            </div>
+          </div>
+        </template>
 
         <div v-if="uploadResult" class="form-group" style="margin-top: 20px;">
           <label class="form-label">您的协作ID（请分享给其他用户）</label>
@@ -44,7 +107,9 @@
             </button>
           </div>
           <div class="form-help">
-            文件类型: {{ uploadResult.file_type }} | 文件名: {{ uploadResult.file_name }}
+            类型: {{ uploadResult.session_type === 'folder' ? '文件夹' : '文件' }} | 
+            名称: {{ uploadResult.file_name }}
+            <span v-if="uploadResult.file_type"> | 格式: {{ uploadResult.file_type }}</span>
           </div>
         </div>
 
@@ -120,6 +185,7 @@
           <ul style="font-size: 13px; color: #858585; padding-left: 20px;">
             <li style="margin-bottom: 8px;">支持解析 INI、JSON、BIN 三种文件格式</li>
             <li style="margin-bottom: 8px;">BIN 文件以两列显示：十六进制和 ASCII</li>
+            <li style="margin-bottom: 8px;">支持文件夹上传，子目录懒加载</li>
             <li style="margin-bottom: 8px;">实时协作编辑，每5秒自动同步</li>
             <li style="margin-bottom: 8px;">看到其他用户的光标位置（不同颜色）</li>
             <li style="margin-bottom: 8px;">行锁定机制，防止编辑冲突</li>
@@ -139,8 +205,11 @@ import { useEditorStore } from '../store'
 const router = useRouter()
 const store = useEditorStore()
 
+const uploadMode = ref('file')
 const fileInput = ref(null)
+const folderInput = ref(null)
 const isDragOver = ref(false)
+const isFolderDragOver = ref(false)
 const uploadResult = ref(null)
 const userName = ref('')
 const joinFileId = ref('')
@@ -148,9 +217,14 @@ const joinUserName = ref('')
 const isJoining = ref(false)
 const error = ref('')
 const uploadError = ref('')
+const pendingFiles = ref([])
 
 function triggerFileInput() {
   fileInput.value.click()
+}
+
+function triggerFolderInput() {
+  folderInput.value.click()
 }
 
 function handleDragOver() {
@@ -161,12 +235,83 @@ function handleDragLeave() {
   isDragOver.value = false
 }
 
+function handleFolderDragOver() {
+  isFolderDragOver.value = true
+}
+
+function handleFolderDragLeave() {
+  isFolderDragOver.value = false
+}
+
 function handleDrop(event) {
   isDragOver.value = false
   const files = event.dataTransfer.files
   if (files.length > 0) {
     processFile(files[0])
   }
+}
+
+function handleFolderDrop(event) {
+  isFolderDragOver.value = false
+  const items = event.dataTransfer.items
+  
+  if (items && items.length > 0) {
+    const entries = []
+    for (let i = 0; i < items.length; i++) {
+      const entry = items[i].webkitGetAsEntry?.()
+      if (entry) {
+        entries.push(entry)
+      }
+    }
+    
+    if (entries.length > 0) {
+      collectFilesFromEntries(entries).then(files => {
+        if (files.length > 0) {
+          pendingFiles.value = files
+          uploadFolder(files)
+        }
+      })
+      return
+    }
+  }
+  
+  const files = event.dataTransfer.files
+  if (files.length > 0) {
+    pendingFiles.value = Array.from(files)
+    uploadFolder(Array.from(files))
+  }
+}
+
+async function collectFilesFromEntries(entries) {
+  const files = []
+  
+  async function traverse(entry, path = '') {
+    return new Promise((resolve) => {
+      if (entry.isFile) {
+        entry.file(file => {
+          file.webkitRelativePath = path + file.name
+          files.push(file)
+          resolve()
+        })
+      } else if (entry.isDirectory) {
+        const dirReader = entry.createReader()
+        dirReader.readEntries(async (entries) => {
+          for (const e of entries) {
+            await traverse(e, path + entry.name + '/')
+          }
+          resolve()
+        })
+      } else {
+        resolve()
+      }
+    })
+  }
+  
+  for (const entry of entries) {
+    await traverse(entry)
+  }
+  
+  return files
 }
 
 function handleFileSelect(event) {
@@ -176,11 +321,30 @@ function handleFileSelect(event) {
   }
 }
 
-async function processFile(file) {
-  const validExtensions = ['.ini', '.json', '.bin']
-  const fileName = file.name.toLowerCase()
+function handleFolderSelect(event) {
+  const files = event.target.files
+  if (files.length > 0) {
+    pendingFiles.value = Array.from(files)
+    uploadFolder(Array.from(files))
+  }
+}
 
-  if (!validExtensions.some(ext => fileName.endsWith(ext))) {
+function clearPendingFiles() {
+  pendingFiles.value = []
+  if (folderInput.value) {
+    folderInput.value.value = ''
+  }
+}
+
+const validExtensions = ['.ini', '.json', '.bin']
+
+function isValidFile(file) {
+  const fileName = file.name.toLowerCase()
+  return validExtensions.some(ext => fileName.endsWith(ext))
+}
+
+async function processFile(file) {
+  if (!isValidFile(file)) {
     uploadError.value = '不支持的文件格式，请上传 .ini、.json 或 .bin 文件'
     return
   }
@@ -195,6 +359,41 @@ async function processFile(file) {
     console.error('Upload error:', e)
     uploadError.value = e.response?.data?.detail || '上传文件失败'
   }
+}
+
+async function uploadFolder(files) {
+  const validFiles = files.filter(isValidFile)
+  
+  if (validFiles.length === 0) {
+    uploadError.value = '文件夹中没有找到支持的文件格式（.ini、.json、.bin）'
+    return
+  }
+
+  uploadError.value = ''
+
+  try {
+    const folderName = getFolderName(files)
+    const result = await store.uploadFolder(validFiles, folderName)
+    uploadResult.value = result
+    uploadError.value = ''
+  } catch (e) {
+    console.error('Upload error:', e)
+    uploadError.value = e.response?.data?.detail || '上传文件夹失败'
+  }
+}
+
+function getFolderName(files) {
+  if (files.length === 0) return 'uploaded_folder'
+  
+  const firstFile = files[0]
+  const relativePath = firstFile.webkitRelativePath || firstFile.name
+  const parts = relativePath.replace(/\\/g, '/').split('/')
+  
+  if (parts.length > 1) {
+    return parts[0]
+  }
+  
+  return 'uploaded_folder'
 }
 
 function copyFileId() {
@@ -251,3 +450,57 @@ async function joinSession() {
 onUnmounted(() => {
 })
 </script>
+
+<style scoped>
+.upload-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tab-btn {
+  padding: 8px 16px;
+  border: 1px solid #444;
+  background: #2a2a2a;
+  color: #aaa;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s;
+}
+
+.tab-btn:hover {
+  background: #333;
+  color: #ccc;
+}
+
+.tab-btn.active {
+  background: #4ecdc4;
+  color: white;
+  border-color: #4ecdc4;
+}
+
+.file-list {
+  max-height: 150px;
+  overflow-y: auto;
+  background: #1e1e1e;
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.file-item {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: #858585;
+  font-family: monospace;
+}
+
+.file-item:hover {
+  background: #2a2a2a;
+}
+
+.btn-sm {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+</style>
