@@ -15,16 +15,16 @@
           <span class="toolbar-label">文件:</span>
           <span class="toolbar-value">{{ store.fileName }}</span>
         </div>
-        <div v-if="store.isFolderSession && store.currentFileInfo" class="toolbar-group">
+        <div v-if="store.isFolderSession && localCurrentFileInfo" class="toolbar-group">
           <span class="toolbar-label">当前文件:</span>
-          <span class="toolbar-value">{{ store.currentFileInfo.name }}</span>
+          <span class="toolbar-value">{{ localCurrentFileInfo.name }}</span>
         </div>
       </div>
       <div class="header-actions">
         <button class="btn btn-secondary" @click="copyFileId">
           复制ID
         </button>
-        <button v-if="!store.isFolderSession || store.currentFileInfo" class="btn btn-success" @click="downloadFile">
+        <button v-if="!store.isFolderSession || localCurrentFileInfo" class="btn btn-success" @click="downloadFile">
           下载文件
         </button>
         <button class="btn btn-danger" @click="leaveSession">
@@ -33,36 +33,7 @@
       </div>
     </header>
 
-    <div v-if="store.isFolderSession" class="path-navigation">
-      <div class="path-breadcrumb">
-        <span 
-          v-for="(segment, index) in pathSegments" 
-          :key="index"
-          class="path-segment"
-          :class="{ clickable: index < pathSegments.length - 1, active: index === pathSegments.length - 1 }"
-          @dblclick="navigateToSegment(index)"
-        >
-          <span v-if="index === 0" class="path-icon">📁</span>
-          <span>{{ segment.name }}</span>
-          <span v-if="index < pathSegments.length - 1" class="path-separator">/</span>
-        </span>
-      </div>
-      <div v-if="store.browsingUsers.length > 0" class="browsing-users">
-        <span class="browsing-label">正在浏览:</span>
-        <div class="browsing-user-list">
-          <span 
-            v-for="user in store.browsingUsers" 
-            :key="user.id"
-            class="browsing-user"
-          >
-            <span class="user-color-dot" :style="{ backgroundColor: user.color }"></span>
-            <span>{{ user.name }}</span>
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <div class="editor-container" :class="{ 'with-path-nav': store.isFolderSession }">
+    <div class="editor-container">
       <main class="editor-main">
         <div class="editor-toolbar">
           <div class="toolbar-group">
@@ -89,106 +60,42 @@
           </div>
         </div>
 
-        <template v-if="store.isFolderSession">
-          <div v-if="!store.currentFileInfo" class="folder-browser">
-            <div v-if="store.directoryChildren.length === 0" class="empty-state">
-              <div class="empty-state-icon">📂</div>
-              <div class="empty-state-text">此文件夹为空</div>
-              <div class="empty-state-hint">没有找到支持的文件格式</div>
-            </div>
-            <div v-else class="file-list">
-              <div
-                v-for="item in store.directoryChildren"
-                :key="item.path"
-                class="file-item"
-                :class="{ selected: selectedItemPath === item.path }"
-                @click="selectItem(item)"
-                @dblclick="openItem(item)"
-              >
-                <div class="file-icon">
-                  <span v-if="item.type === 'directory'">📁</span>
-                  <span v-else-if="item.file_type === 'ini'">📋</span>
-                  <span v-else-if="item.file_type === 'json'">📄</span>
-                  <span v-else-if="item.file_type === 'bin'">🔢</span>
-                  <span v-else>📄</span>
-                </div>
-                <div class="file-details">
-                  <div class="file-name">{{ item.name }}</div>
-                  <div class="file-type-label">
-                    {{ item.type === 'directory' ? '文件夹' : (item.file_type ? item.file_type.toUpperCase() : '文件') }}
-                  </div>
-                </div>
-                <div v-if="getUsersForPath(item.path).length > 0" class="file-browsing-users">
-                  <div 
-                    v-for="user in getUsersForPath(item.path)" 
-                    :key="user.id"
-                    class="mini-user-dot"
-                    :style="{ backgroundColor: user.color }"
-                    :title="user.name"
-                  ></div>
-                  <span class="user-count">{{ getUsersForPath(item.path).length }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div v-if="!store.isSessionActive" class="empty-state">
+          <div class="empty-state-icon">📄</div>
+          <div class="empty-state-text">会话未加载</div>
+          <div class="empty-state-hint">正在连接到服务器...</div>
+        </div>
 
-          <div v-else class="code-editor-wrapper">
-            <BinaryEditor
-              v-if="store.fileType === 'bin'"
-              :content="store.content"
-              :remote-users="store.remoteUsers"
-              :line-locks="store.lineLocks"
-              :current-user="store.currentUser"
-              @cursor-change="handleCursorChange"
-              @content-change="handleContentChange"
-            />
-            <CodeEditor
-              v-else
-              :content="store.content"
-              :file-type="store.fileType"
-              :remote-users="store.remoteUsers"
-              :line-locks="store.lineLocks"
-              :line-owners="store.lineOwners"
-              :user-colors="store.userColors"
-              :current-user="store.currentUser"
-              @cursor-change="handleCursorChange"
-              @content-change="handleContentChange"
-            />
-          </div>
-        </template>
+        <div v-else-if="store.isFolderSession && !localCurrentFileInfo" class="empty-state">
+          <div class="empty-state-icon">📂</div>
+          <div class="empty-state-text">请从右侧栏选择文件</div>
+          <div class="empty-state-hint">双击文件即可开始编辑</div>
+        </div>
 
-        <template v-else>
-          <div v-if="!store.isSessionActive" class="empty-state">
-            <div class="empty-state-icon">📄</div>
-            <div class="empty-state-text">会话未加载</div>
-            <div class="empty-state-hint">正在连接到服务器...</div>
-          </div>
+        <div v-else-if="localCurrentFileType === 'bin'" class="code-editor-wrapper">
+          <BinaryEditor
+            :content="localFileContent"
+            :remote-users="localRemoteUsersForFile"
+            :line-locks="localLineLocks"
+            :current-user="store.currentUser"
+            @cursor-change="handleCursorChange"
+            @content-change="handleContentChange"
+          />
+        </div>
 
-          <div v-else-if="store.fileType === 'bin'" class="code-editor-wrapper">
-            <BinaryEditor
-              :content="store.content"
-              :remote-users="store.remoteUsers"
-              :line-locks="store.lineLocks"
-              :current-user="store.currentUser"
-              @cursor-change="handleCursorChange"
-              @content-change="handleContentChange"
-            />
-          </div>
-
-          <div v-else class="code-editor-wrapper">
-            <CodeEditor
-              :content="store.content"
-              :file-type="store.fileType"
-              :remote-users="store.remoteUsers"
-              :line-locks="store.lineLocks"
-              :line-owners="store.lineOwners"
-              :user-colors="store.userColors"
-              :current-user="store.currentUser"
-              @cursor-change="handleCursorChange"
-              @content-change="handleContentChange"
-            />
-          </div>
-        </template>
+        <div v-else class="code-editor-wrapper">
+          <CodeEditor
+            :content="localFileContent"
+            :file-type="localCurrentFileType"
+            :remote-users="localRemoteUsersForFile"
+            :line-locks="localLineLocks"
+            :line-owners="localLineOwners"
+            :user-colors="store.userColors"
+            :current-user="store.currentUser"
+            @cursor-change="handleCursorChange"
+            @content-change="handleContentChange"
+          />
+        </div>
       </main>
 
       <aside class="editor-sidebar">
@@ -206,9 +113,9 @@
             <span class="file-info-label">文件类型</span>
             <span class="file-info-value">{{ fileTypeLabel }}</span>
           </div>
-          <div v-if="store.isFolderSession && store.currentFileInfo" class="file-info-row">
+          <div v-if="store.isFolderSession && localCurrentFileInfo" class="file-info-row">
             <span class="file-info-label">当前文件</span>
-            <span class="file-info-value">{{ store.currentFileInfo.name }}</span>
+            <span class="file-info-value">{{ localCurrentFileInfo.name }}</span>
           </div>
           <div class="file-info-row">
             <span class="file-info-label">协作ID</span>
@@ -236,6 +143,61 @@
               {{ truncatePath(user.currentPath) }}
             </span>
             <span v-else class="user-line">行 {{ user.cursorLine + 1 }}</span>
+          </div>
+        </div>
+
+        <div v-if="store.isFolderSession" class="folder-browser-section">
+          <div class="section-header">
+            <h3 class="user-list-title">文件夹导航</h3>
+          </div>
+          
+          <div class="path-breadcrumb-small">
+            <span 
+              v-for="(segment, index) in localPathSegments" 
+              :key="index"
+              class="path-segment-small"
+              :class="{ clickable: index < localPathSegments.length - 1, active: index === localPathSegments.length - 1 }"
+              @click="navigateToSegment(index)"
+            >
+              <span v-if="index === 0">📁</span>
+              <span>{{ segment.name }}</span>
+              <span v-if="index < localPathSegments.length - 1" class="path-separator-small">/</span>
+            </span>
+          </div>
+
+          <div v-if="localDirectoryChildren.length === 0" class="empty-folder">
+            <span>此文件夹为空</span>
+          </div>
+          <div v-else class="file-list-small">
+            <div
+              v-for="item in localDirectoryChildren"
+              :key="item.path"
+              class="file-item-small"
+              :class="{ selected: localSelectedItemPath === item.path }"
+              @click="selectItem(item)"
+              @dblclick="openItem(item)"
+            >
+              <div class="file-icon-small">
+                <span v-if="item.type === 'directory'">📁</span>
+                <span v-else-if="item.file_type === 'ini'">📋</span>
+                <span v-else-if="item.file_type === 'json'">📄</span>
+                <span v-else-if="item.file_type === 'bin'">🔢</span>
+                <span v-else>📄</span>
+              </div>
+              <div class="file-details-small">
+                <div class="file-name-small">{{ item.name }}</div>
+              </div>
+              <div v-if="getUsersForPath(item.path).length > 0" class="file-browsing-users-small">
+                <div 
+                  v-for="user in getUsersForPath(item.path)" 
+                  :key="user.id"
+                  class="mini-user-dot-small"
+                  :style="{ backgroundColor: user.color }"
+                  :title="user.name"
+                ></div>
+                <span class="user-count-small">{{ getUsersForPath(item.path).length }}</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -321,6 +283,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useEditorStore } from '../store'
 import CodeEditor from '../components/CodeEditor.vue'
 import BinaryEditor from '../components/BinaryEditor.vue'
+import axios from 'axios'
 
 const route = useRoute()
 const router = useRouter()
@@ -329,10 +292,18 @@ const store = useEditorStore()
 const showJoinModal = ref(false)
 const modalUserName = ref('')
 const showLeaveConfirmModal = ref(false)
-const selectedItemPath = ref(null)
 
-const pathSegments = computed(() => {
-  const path = store.currentPath
+const localCurrentPath = ref('/')
+const localDirectoryChildren = ref([])
+const localCurrentFileInfo = ref(null)
+const localFileContent = ref(null)
+const localCurrentFileType = ref(null)
+const localSelectedItemPath = ref(null)
+const localLineLocks = ref({})
+const localLineOwners = ref({})
+
+const localPathSegments = computed(() => {
+  const path = localCurrentPath.value
   if (!path || path === '/') {
     return [{ name: '根目录', path: '/' }]
   }
@@ -347,6 +318,18 @@ const pathSegments = computed(() => {
   }
   
   return segments
+})
+
+const localRemoteUsersForFile = computed(() => {
+  if (!store.isFolderSession) {
+    return store.remoteUsers
+  }
+  
+  if (!localCurrentPath.value) {
+    return []
+  }
+  
+  return store.remoteUsers.filter(u => u.currentPath === localCurrentPath.value)
 })
 
 const sessionTypeLabel = computed(() => {
@@ -429,9 +412,9 @@ function downloadFile() {
   let downloadPath = ''
   let fileName = store.fileName || 'download'
   
-  if (store.isFolderSession && store.currentFileInfo) {
-    downloadPath = `?path=${encodeURIComponent(store.currentPath)}`
-    fileName = store.currentFileInfo.name
+  if (store.isFolderSession && localCurrentFileInfo.value) {
+    downloadPath = `?path=${encodeURIComponent(localCurrentPath.value)}`
+    fileName = localCurrentFileInfo.value.name
   }
   
   link.href = `/api/download/${store.fileId}${downloadPath}`
@@ -456,35 +439,129 @@ function confirmLeaveSession() {
 }
 
 function handleCursorChange(lineNumber) {
-  store.sendCursorUpdate(lineNumber)
+  if (store.isFolderSession) {
+    sendFolderCursorUpdate(lineNumber)
+  } else {
+    store.sendCursorUpdate(lineNumber)
+  }
 }
 
 async function handleContentChange(newContent, lineNumber = null) {
+  if (store.isFolderSession) {
+    await sendFolderContentUpdate(newContent, lineNumber)
+  } else {
+    try {
+      await store.sendContentUpdate(newContent, lineNumber)
+    } catch (e) {
+      console.error('Content update failed:', e)
+    }
+  }
+}
+
+async function sendFolderCursorUpdate(lineNumber) {
+  if (!store.fileId || !store.currentUser || !localCurrentFileInfo.value) {
+    return
+  }
+
   try {
-    await store.sendContentUpdate(newContent, lineNumber)
+    await axios.post('/api/cursor', {
+      file_id: store.fileId,
+      user_id: store.currentUser.id,
+      line_number: lineNumber,
+      path: localCurrentPath.value
+    })
+  } catch (e) {
+    console.error('Cursor update failed:', e)
+  }
+}
+
+async function sendFolderContentUpdate(newContent, lineNumber = null) {
+  if (!store.fileId || !store.currentUser || !localCurrentFileInfo.value) {
+    return
+  }
+
+  try {
+    const response = await axios.post('/api/content', {
+      file_id: store.fileId,
+      user_id: store.currentUser.id,
+      content: newContent,
+      line_number: lineNumber,
+      path: localCurrentPath.value
+    })
+
+    if (response.data.line_owners) {
+      localLineOwners.value = response.data.line_owners
+    }
+
+    localFileContent.value = newContent
   } catch (e) {
     console.error('Content update failed:', e)
+    throw e
   }
 }
 
 function selectItem(item) {
-  selectedItemPath.value = item.path
+  localSelectedItemPath.value = item.path
 }
 
 async function openItem(item) {
-  await store.navigateTo(item.path)
-  selectedItemPath.value = null
+  localSelectedItemPath.value = null
+  
+  if (item.type === 'directory') {
+    await loadDirectory(item.path)
+  } else {
+    await loadFile(item.path)
+  }
 }
 
 function navigateToSegment(index) {
-  if (index >= pathSegments.value.length - 1) return
-  
-  const segment = pathSegments.value[index]
-  store.navigateTo(segment.path)
+  const segment = localPathSegments.value[index]
+  loadDirectory(segment.path)
 }
 
 function getUsersForPath(path) {
   return store.getUsersForPath(path)
+}
+
+async function loadDirectory(path) {
+  if (!store.fileId) return
+  
+  try {
+    const response = await store.loadDirectory(path)
+    if (response) {
+      localCurrentPath.value = path
+      localDirectoryChildren.value = response.children || []
+      localCurrentFileInfo.value = null
+      localFileContent.value = null
+      localCurrentFileType.value = null
+      localLineLocks.value = {}
+      localLineOwners.value = {}
+    }
+  } catch (e) {
+    console.error('Load directory error:', e)
+  }
+}
+
+async function loadFile(path) {
+  if (!store.fileId) return
+  
+  try {
+    const response = await store.loadFile(path)
+    if (response) {
+      localCurrentPath.value = path
+      localCurrentFileInfo.value = {
+        name: response.name,
+        path: response.path,
+        file_type: response.file_type
+      }
+      localFileContent.value = response.content
+      localCurrentFileType.value = response.file_type
+      localLineLocks.value = response.line_locks || {}
+      localLineOwners.value = response.line_owners || {}
+    }
+  } catch (e) {
+    console.error('Load file error:', e)
+  }
 }
 
 async function joinFromModal() {
@@ -496,11 +573,39 @@ async function joinFromModal() {
     await store.joinSession(route.params.fileId, modalUserName.value.trim())
     store.connectWebSocket()
     showJoinModal.value = false
+    
+    if (store.isFolderSession) {
+      await loadDirectory('/')
+    }
   } catch (e) {
     console.error('Join failed:', e)
     router.push('/')
   }
 }
+
+watch(() => store.isFolderSession, (isFolder) => {
+  if (isFolder && localDirectoryChildren.value.length === 0) {
+    loadDirectory('/')
+  }
+})
+
+watch(() => store.remoteUsers, (remoteUsers) => {
+  if (!store.isFolderSession || !localCurrentFileInfo.value) return
+  
+  for (const user of remoteUsers) {
+    if (user.currentPath === localCurrentPath.value) {
+      localLineLocks.value[user.cursorLine] = user.id
+    }
+  }
+}, { deep: true })
+
+watch(() => store.lastContentUpdate, (update) => {
+  if (!update || !store.isFolderSession || !localCurrentFileInfo.value) return
+  
+  if (update.path === localCurrentPath.value) {
+    localFileContent.value = update.content
+  }
+}, { deep: true })
 
 onMounted(async () => {
   const fileId = route.params.fileId
@@ -511,6 +616,9 @@ onMounted(async () => {
   }
 
   if (store.isSessionActive && store.fileId === fileId) {
+    if (store.isFolderSession && localDirectoryChildren.value.length === 0) {
+      await loadDirectory('/')
+    }
     return
   }
 
@@ -518,6 +626,10 @@ onMounted(async () => {
     try {
       await store.joinSession(fileId, store.currentUser.name)
       store.connectWebSocket()
+      
+      if (store.isFolderSession) {
+        await loadDirectory('/')
+      }
     } catch (e) {
       showJoinModal.value = true
     }
@@ -531,171 +643,128 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.path-navigation {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 24px;
-  background: #1e1e1e;
-  border-bottom: 1px solid #3c3c3c;
+.folder-browser-section {
+  border-top: 1px solid #3c3c3c;
+  padding: 12px 16px;
 }
 
-.path-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 14px;
+.section-header {
+  margin-bottom: 8px;
 }
 
-.path-segment {
+.path-breadcrumb-small {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 4px;
+  gap: 2px;
+  font-size: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.path-segment-small {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 3px;
   color: #858585;
   transition: background 0.2s;
+  font-size: 11px;
 }
 
-.path-segment.clickable {
+.path-segment-small.clickable {
   cursor: pointer;
 }
 
-.path-segment.clickable:hover {
+.path-segment-small.clickable:hover {
   background: #2a2a2a;
   color: #ccc;
 }
 
-.path-segment.active {
+.path-segment-small.active {
   color: #4ecdc4;
   font-weight: 600;
 }
 
-.path-icon {
-  font-size: 16px;
-}
-
-.path-separator {
+.path-separator-small {
   color: #555;
-  margin-left: 4px;
 }
 
-.browsing-users {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.empty-folder {
+  padding: 16px;
+  text-align: center;
+  color: #666;
   font-size: 12px;
 }
 
-.browsing-label {
-  color: #858585;
-}
-
-.browsing-user-list {
-  display: flex;
-  gap: 8px;
-}
-
-.browsing-user {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  background: #2a2a2a;
-  border-radius: 4px;
-  color: #ccc;
-}
-
-.user-color-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.folder-browser {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-}
-
-.file-list {
+.file-list-small {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
 }
 
-.file-item {
+.file-item-small {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 6px 8px;
   background: #1e1e1e;
-  border-radius: 8px;
+  border-radius: 4px;
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s;
   border: 1px solid transparent;
 }
 
-.file-item:hover {
+.file-item-small:hover {
   background: #2a2a2a;
 }
 
-.file-item.selected {
+.file-item-small.selected {
   border-color: #4ecdc4;
   background: rgba(78, 205, 196, 0.1);
 }
 
-.file-icon {
-  font-size: 24px;
-  width: 32px;
+.file-icon-small {
+  font-size: 16px;
+  width: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.file-details {
+.file-details-small {
   flex: 1;
+  min-width: 0;
 }
 
-.file-name {
-  font-size: 14px;
-  color: #e0e0e0;
-  font-weight: 500;
-}
-
-.file-type-label {
+.file-name-small {
   font-size: 12px;
-  color: #858585;
+  color: #e0e0e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.file-browsing-users {
+.file-browsing-users-small {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: 2px;
+  padding: 2px 4px;
   background: #2a2a2a;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
-.mini-user-dot {
-  width: 10px;
-  height: 10px;
+.mini-user-dot-small {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
 
-.user-count {
-  font-size: 11px;
-  color: #858585;
-  margin-left: 2px;
-}
-
-.user-path {
+.user-count-small {
   font-size: 10px;
-  color: #666;
-  font-family: monospace;
-  max-width: 80px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #858585;
+  margin-left: 1px;
 }
 </style>

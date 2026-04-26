@@ -26,6 +26,8 @@ export const useEditorStore = defineStore('editor', () => {
   const directoryChildren = ref([])
   const browsingUsers = ref([])
   const pathUsersMap = ref({})
+  
+  const lastContentUpdate = ref(null)
 
   const isSessionActive = computed(() => !!sessionState.value)
   const isFolderSession = computed(() => sessionType.value === 'folder')
@@ -187,48 +189,19 @@ export const useEditorStore = defineStore('editor', () => {
     pathUsersMap.value = newMap
   }
 
-  async function navigateTo(path) {
+  async function notifyPathChanged(path, isFile = false) {
     if (!sessionFileId.value || !currentUser.value) {
-      return null
+      return
     }
 
     try {
-      const response = await axios.post(`${API_BASE}/navigate`, {
+      await axios.post(`${API_BASE}/navigate`, {
         file_id: sessionFileId.value,
         user_id: currentUser.value.id,
         path: path
       })
-
-      const data = response.data
-      currentPath.value = path
-      
-      if (data.type === 'directory') {
-        directoryChildren.value = data.children || []
-        browsingUsers.value = data.browsing_users || []
-        currentFileInfo.value = null
-        content.value = null
-        fileType.value = null
-      } else {
-        currentFileInfo.value = data
-        content.value = data.content
-        fileType.value = data.file_type
-        lineLocks.value = data.line_locks || {}
-        lineOwners.value = data.line_owners || {}
-        browsingUsers.value = data.browsing_users || []
-      }
-
-      if (ws.value && ws.value.readyState === WebSocket.OPEN) {
-        const message = {
-          type: 'navigate',
-          path: path
-        }
-        ws.value.send(JSON.stringify(message))
-      }
-
-      return data
     } catch (e) {
-      console.error('Navigate error:', e)
-      return null
+      console.error('Notify path change error:', e)
     }
   }
 
@@ -243,9 +216,8 @@ export const useEditorStore = defineStore('editor', () => {
       })
 
       const data = response.data
-      currentPath.value = path
-      directoryChildren.value = data.children || []
-      browsingUsers.value = data.browsing_users || []
+      
+      await notifyPathChanged(path)
       
       return data
     } catch (e) {
@@ -265,13 +237,8 @@ export const useEditorStore = defineStore('editor', () => {
       })
 
       const data = response.data
-      currentPath.value = path
-      currentFileInfo.value = data
-      content.value = data.content
-      fileType.value = data.file_type
-      lineLocks.value = data.line_locks || {}
-      lineOwners.value = data.line_owners || {}
-      browsingUsers.value = data.browsing_users || []
+      
+      await notifyPathChanged(path)
       
       return data
     } catch (e) {
@@ -391,12 +358,6 @@ export const useEditorStore = defineStore('editor', () => {
       name: data.user_name,
       color: data.user_color
     })
-
-    if (currentPath.value === newPath) {
-      browsingUsers.value = pathUsersMap.value[newPath] || []
-    } else if (currentPath.value === oldPath) {
-      browsingUsers.value = pathUsersMap.value[oldPath] || []
-    }
   }
 
   function handleRemoteCursorUpdate(message) {
@@ -406,27 +367,23 @@ export const useEditorStore = defineStore('editor', () => {
     const userIndex = remoteUsers.value.findIndex(u => u.id === userId)
     if (userIndex >= 0) {
       remoteUsers.value[userIndex].cursorLine = data.line_number
-    }
-
-    if (data.path && data.path === currentPath.value) {
-      if (lineLocks.value) {
-        lineLocks.value[data.line_number] = userId
-      }
-    } else if (!data.path) {
-      if (lineLocks.value) {
-        lineLocks.value[data.line_number] = userId
+      if (data.path) {
+        remoteUsers.value[userIndex].currentPath = data.path
       }
     }
   }
 
   function handleRemoteContentUpdate(message) {
     const data = message.data
+    const path = data.path
     
-    if (data.path && data.path === currentPath.value) {
-      content.value = data.content
-      lastSyncTime.value = new Date()
-      syncStatus.value = 'synced'
-    } else if (!data.path && !isFolderSession.value) {
+    if (isFolderSession.value && path) {
+      lastContentUpdate.value = {
+        path: path,
+        content: data.content,
+        timestamp: new Date()
+      }
+    } else if (!isFolderSession.value) {
       content.value = data.content
       lastSyncTime.value = new Date()
       syncStatus.value = 'synced'
@@ -603,6 +560,7 @@ export const useEditorStore = defineStore('editor', () => {
     directoryChildren,
     browsingUsers,
     pathUsersMap,
+    lastContentUpdate,
     isSessionActive,
     isFolderSession,
     allUsers,
@@ -615,7 +573,6 @@ export const useEditorStore = defineStore('editor', () => {
     sendContentUpdate,
     isLineLocked,
     getLineOwner,
-    navigateTo,
     loadDirectory,
     loadFile,
     getUsersForPath,
