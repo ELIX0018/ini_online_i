@@ -79,6 +79,8 @@
             :file-type="store.fileType"
             :remote-users="store.remoteUsers"
             :line-locks="store.lineLocks"
+            :line-owners="store.lineOwners"
+            :user-colors="store.userColors"
             :current-user="store.currentUser"
             @cursor-change="handleCursorChange"
             @content-change="handleContentChange"
@@ -164,6 +166,20 @@
         </div>
       </div>
     </div>
+
+    <div
+      v-if="store.notificationMessage"
+      class="notification"
+      :class="'notification-' + store.notificationMessage.type"
+    >
+      <div class="notification-content">
+        <span class="notification-icon">
+          {{ getNotificationIcon(store.notificationMessage.type) }}
+        </span>
+        <span>{{ store.notificationMessage.message }}</span>
+      </div>
+      <button class="notification-close" @click="store.clearNotification">&times;</button>
+    </div>
   </div>
 </template>
 
@@ -219,6 +235,20 @@ function formatTime(time) {
   return d.toLocaleTimeString()
 }
 
+function getNotificationIcon(type) {
+  switch (type) {
+    case 'success':
+      return '✓'
+    case 'error':
+      return '✗'
+    case 'warning':
+      return '⚠'
+    case 'info':
+    default:
+      return 'ℹ'
+  }
+}
+
 function copyFileId() {
   if (store.fileId) {
     navigator.clipboard.writeText(store.fileId).then(() => {
@@ -248,9 +278,9 @@ function handleCursorChange(lineNumber) {
   store.sendCursorUpdate(lineNumber)
 }
 
-async function handleContentChange(newContent) {
+async function handleContentChange(newContent, lineNumber = null) {
   try {
-    await store.sendContentUpdate(newContent)
+    await store.sendContentUpdate(newContent, lineNumber)
   } catch (e) {
     console.error('Content update failed:', e)
   }
