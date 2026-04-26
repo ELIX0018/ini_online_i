@@ -289,6 +289,7 @@ function createEditor() {
     lineNumbers(),
     history(),
     keymap.of([...defaultKeymap, ...historyKeymap]),
+    syntaxHighlighting(defaultHighlightStyle),
     themeCompartment.of(oneDark),
     userColorTheme,
     cursorListener,
@@ -299,7 +300,6 @@ function createEditor() {
 
   if (props.fileType === 'json') {
     extensions.push(languageCompartment.of(StreamLanguage.define(json)))
-    extensions.push(syntaxHighlighting(defaultHighlightStyle, { fallback: true }))
   }
 
   const state = EditorState.create({

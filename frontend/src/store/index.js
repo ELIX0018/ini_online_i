@@ -217,12 +217,6 @@ export const useEditorStore = defineStore('editor', () => {
 
       const data = response.data
       
-      currentPath.value = path
-      currentFileInfo.value = null
-      content.value = null
-      fileType.value = null
-      directoryChildren.value = data.children || []
-      
       await notifyPathChanged(path)
       
       return data
@@ -243,13 +237,6 @@ export const useEditorStore = defineStore('editor', () => {
       })
 
       const data = response.data
-      
-      currentPath.value = path
-      currentFileInfo.value = data
-      content.value = data.content
-      fileType.value = data.file_type
-      lineLocks.value = data.line_locks || {}
-      lineOwners.value = data.line_owners || {}
       
       await notifyPathChanged(path)
       
@@ -545,14 +532,7 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   function getUsersForPath(path) {
-    const remoteUsers = pathUsersMap.value[path] || []
-    if (currentUser.value && currentPath.value === path) {
-      return [
-        { ...currentUser.value, isSelf: true },
-        ...remoteUsers
-      ]
-    }
-    return remoteUsers
+    return pathUsersMap.value[path] || []
   }
 
   function clearNotification() {
