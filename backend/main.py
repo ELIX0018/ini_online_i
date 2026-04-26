@@ -42,6 +42,7 @@ class UpdateContentRequest(BaseModel):
     file_id: str
     user_id: str
     content: Any
+    line_number: int = None
 
 
 @app.post("/upload")
@@ -95,10 +96,15 @@ async def leave_session(file_id: str, user_id: str):
     
     websocket_manager.broadcast_user_leave(file_id, user_id, user.name)
     
-    session_manager.leave_session(file_id, user_id)
+    success, was_last_user = session_manager.leave_session(file_id, user_id)
+    
+    if was_last_user:
+        session_manager.cleanup_empty_session(file_id)
+        await websocket_manager.broadcast_last_user_leave(file_id, user_id, user.name)
+    
     websocket_manager.disconnect(file_id, user_id)
     
-    return {"status": "success"}
+    return {"status": "success", "was_last_user": was_last_user}
 
 
 @app.get("/session/{file_id}")
@@ -145,14 +151,15 @@ async def update_content(request: UpdateContentRequest):
     
     user = session.users[request.user_id]
     
-    if session_manager.update_content(request.file_id, request.content, request.user_id):
+    if session_manager.update_content(request.file_id, request.content, request.user_id, request.line_number):
         await websocket_manager.broadcast_content_update(
             request.file_id,
             request.user_id,
             user.name,
             request.content
         )
-        return {"status": "success"}
+        state = session_manager.get_session_state(request.file_id)
+        return {"status": "success", "line_owners": state.get("line_owners", {})}
     else:
         raise HTTPException(status_code=403, detail="Failed to update content")
 
@@ -238,7 +245,10 @@ async def websocket_endpoint(websocket: WebSocket, file_id: str, user_id: str):
         
         if user_id in session.users:
             await websocket_manager.broadcast_user_leave(file_id, user_id, user.name)
-            session_manager.leave_session(file_id, user_id)
+            success, was_last_user = session_manager.leave_session(file_id, user_id)
+            
+            if was_last_user:
+                session_manager.cleanup_empty_session(file_id)
     
     except Exception:
         websocket_manager.disconnect(file_id, user_id)
