@@ -25,6 +25,7 @@ class FileSession(BaseModel):
     original_bytes: Optional[bytes] = None
     users: Dict[str, User] = {}
     line_locks: Dict[int, str] = {}
+    line_owners: Dict[int, str] = {}
     last_modified: datetime = datetime.now()
     created_at: datetime = datetime.now()
 

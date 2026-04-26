@@ -137,6 +137,25 @@ class WebSocketManager:
         )
         
         await self.broadcast_to_file(message, file_id, exclude_user_id=user_id)
+    
+    async def broadcast_last_user_leave(
+        self,
+        file_id: str,
+        user_id: str,
+        user_name: str
+    ):
+        message = SyncMessage(
+            type="last_user_leave",
+            file_id=file_id,
+            user_id=user_id,
+            data={
+                "user_name": user_name,
+                "message": f"用户 {user_name} 已退出，当前会话已无用户在线，会话即将关闭"
+            },
+            timestamp=datetime.now()
+        )
+        
+        await self.broadcast_to_file(message, file_id)
 
     async def broadcast_sync_request(
         self,

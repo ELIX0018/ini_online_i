@@ -69,17 +69,22 @@ class SessionManager:
         session.users[user_id] = user
         return user
 
-    def leave_session(self, file_id: str, user_id: str) -> bool:
+    def leave_session(self, file_id: str, user_id: str):
         session = self.get_session(file_id)
         if not session or user_id not in session.users:
-            return False
+            return False, False
         
         for line, lock_user_id in list(session.line_locks.items()):
             if lock_user_id == user_id:
                 del session.line_locks[line]
         
+        user_count_before = len(session.users)
         del session.users[user_id]
-        return True
+        
+        if user_count_before == 1 and len(session.users) == 0:
+            return True, True
+        
+        return True, False
 
     def update_cursor(self, file_id: str, user_id: str, line_number: int) -> bool:
         session = self.get_session(file_id)
@@ -133,6 +138,10 @@ class SessionManager:
         if not session:
             return None
         
+        user_colors = {}
+        for user in session.users.values():
+            user_colors[user.id] = user.color
+        
         return {
             "file_id": session.file_id,
             "file_type": session.file_type.value,
@@ -148,16 +157,22 @@ class SessionManager:
                 for u in session.users.values()
             ],
             "line_locks": session.line_locks,
+            "line_owners": session.line_owners,
+            "user_colors": user_colors,
             "last_modified": session.last_modified.isoformat()
         }
 
-    def update_content(self, file_id: str, new_content: Any, user_id: str) -> bool:
+    def update_content(self, file_id: str, new_content: Any, user_id: str, line_number: int = None) -> bool:
         session = self.get_session(file_id)
         if not session or user_id not in session.users:
             return False
         
         session.content = new_content
         session.last_modified = datetime.now()
+        
+        if line_number is not None:
+            session.line_owners[line_number] = user_id
+        
         return True
 
     def get_file_bytes(self, file_id: str) -> Optional[bytes]:
@@ -172,3 +187,28 @@ class SessionManager:
         else:
             content_str = FileParser.to_string(session.content, session.file_type)
             return content_str.encode('utf-8')
+    
+    def cleanup_empty_session(self, file_id: str) -> bool:
+        session = self.get_session(file_id)
+        if not session:
+            return False
+        
+        if len(session.users) == 0:
+            del self.sessions[file_id]
+            return True
+        
+        return False
+    
+    def update_line_owner(self, file_id: str, line_number: int, user_id: str) -> bool:
+        session = self.get_session(file_id)
+        if not session or user_id not in session.users:
+            return False
+        
+        session.line_owners[line_number] = user_id
+        return True
+    
+    def is_session_empty(self, file_id: str) -> bool:
+        session = self.get_session(file_id)
+        if not session:
+            return True
+        return len(session.users) == 0

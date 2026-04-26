@@ -79,6 +79,8 @@
             :file-type="store.fileType"
             :remote-users="store.remoteUsers"
             :line-locks="store.lineLocks"
+            :line-owners="store.lineOwners"
+            :user-colors="store.userColors"
             :current-user="store.currentUser"
             @cursor-change="handleCursorChange"
             @content-change="handleContentChange"
@@ -164,6 +166,38 @@
         </div>
       </div>
     </div>
+
+    <div
+      v-if="store.notificationMessage"
+      class="notification"
+      :class="'notification-' + store.notificationMessage.type"
+    >
+      <div class="notification-content">
+        <span class="notification-icon">
+          {{ getNotificationIcon(store.notificationMessage.type) }}
+        </span>
+        <span>{{ store.notificationMessage.message }}</span>
+      </div>
+      <button class="notification-close" @click="store.clearNotification">&times;</button>
+    </div>
+
+    <div v-if="showLeaveConfirmModal" class="modal-overlay" @click="showLeaveConfirmModal = false">
+      <div class="modal" @click.stop>
+        <div class="modal-header">
+          <h2 class="modal-title">确认退出</h2>
+          <button class="modal-close" @click="showLeaveConfirmModal = false">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p>您是当前会话的最后一个在线用户。</p>
+          <p>退出后，会话将被关闭，所有未保存的更改将无法恢复。</p>
+          <p style="margin-top: 16px; font-weight: 600;">确定要退出吗？</p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="showLeaveConfirmModal = false">取消</button>
+          <button class="btn btn-danger" @click="confirmLeaveSession">确认退出</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -180,6 +214,7 @@ const store = useEditorStore()
 
 const showJoinModal = ref(false)
 const modalUserName = ref('')
+const showLeaveConfirmModal = ref(false)
 
 const fileTypeLabel = computed(() => {
   const type = store.fileType
@@ -219,6 +254,20 @@ function formatTime(time) {
   return d.toLocaleTimeString()
 }
 
+function getNotificationIcon(type) {
+  switch (type) {
+    case 'success':
+      return '✓'
+    case 'error':
+      return '✗'
+    case 'warning':
+      return '⚠'
+    case 'info':
+    default:
+      return 'ℹ'
+  }
+}
+
 function copyFileId() {
   if (store.fileId) {
     navigator.clipboard.writeText(store.fileId).then(() => {
@@ -240,6 +289,15 @@ function downloadFile() {
 }
 
 function leaveSession() {
+  if (store.allUsers.length <= 1) {
+    showLeaveConfirmModal.value = true
+  } else {
+    confirmLeaveSession()
+  }
+}
+
+function confirmLeaveSession() {
+  showLeaveConfirmModal.value = false
   store.leaveSession()
   router.push('/')
 }
@@ -248,9 +306,9 @@ function handleCursorChange(lineNumber) {
   store.sendCursorUpdate(lineNumber)
 }
 
-async function handleContentChange(newContent) {
+async function handleContentChange(newContent, lineNumber = null) {
   try {
-    await store.sendContentUpdate(newContent)
+    await store.sendContentUpdate(newContent, lineNumber)
   } catch (e) {
     console.error('Content update failed:', e)
   }
