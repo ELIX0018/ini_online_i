@@ -659,13 +659,13 @@ watch(() => store.content, (newContent) => {
   if (!store.isFolderSession) {
     localFileContent.value = newContent
   }
-})
+}, { immediate: true })
 
 watch(() => store.fileType, (newType) => {
   if (!store.isFolderSession) {
     localCurrentFileType.value = newType
   }
-})
+}, { immediate: true })
 
 onMounted(async () => {
   const fileId = route.params.fileId
@@ -676,8 +676,13 @@ onMounted(async () => {
   }
 
   if (store.isSessionActive && store.fileId === fileId) {
-    if (store.isFolderSession && localDirectoryChildren.value.length === 0) {
-      await loadDirectory('/')
+    if (store.isFolderSession) {
+      if (localDirectoryChildren.value.length === 0) {
+        await loadDirectory('/')
+      }
+    } else {
+      localFileContent.value = store.content
+      localCurrentFileType.value = store.fileType
     }
     return
   }
