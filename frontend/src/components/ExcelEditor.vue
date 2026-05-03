@@ -123,6 +123,8 @@
               :style="getCellStyle(rowIdx, colIdx)"
               :colspan="getColSpan(rowIdx, colIdx)"
               :rowspan="getRowSpan(rowIdx, colIdx)"
+              :data-row="rowIdx"
+              :data-col="colIdx"
               @click="selectCell(rowIdx, colIdx, $event)"
               @mousedown="startSelection(rowIdx, colIdx)"
               @mouseover="updateSelection(rowIdx, colIdx)"
@@ -911,12 +913,36 @@ function handleKeyDown(event) {
   }
 }
 
+function handleGlobalMouseMove(event) {
+  if (!isSelecting.value) return
+  
+  const target = document.elementFromPoint(event.clientX, event.clientY)
+  if (target) {
+    const cell = target.closest('.cell')
+    if (cell) {
+      const row = parseInt(cell.dataset.row, 10)
+      const col = parseInt(cell.dataset.col, 10)
+      if (!isNaN(row) && !isNaN(col)) {
+        updateSelection(row, col)
+      }
+    }
+  }
+}
+
+function handleGlobalMouseUp() {
+  endSelection()
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown)
+  window.addEventListener('mousemove', handleGlobalMouseMove)
+  window.addEventListener('mouseup', handleGlobalMouseUp)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown)
+  window.removeEventListener('mousemove', handleGlobalMouseMove)
+  window.removeEventListener('mouseup', handleGlobalMouseUp)
 })
 </script>
 
@@ -1026,9 +1052,8 @@ onUnmounted(() => {
 
 .excel-table {
   border-collapse: collapse;
-  width: 100%;
+  width: auto;
   min-width: 100%;
-  table-layout: fixed;
 }
 
 .excel-table th,
@@ -1084,6 +1109,8 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .cell:hover {
