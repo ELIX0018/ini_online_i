@@ -26,7 +26,7 @@
 
         <template v-if="uploadMode === 'file'">
           <p class="form-help" style="margin-bottom: 16px;">
-            支持上传 .ini、.json、.bin 文件，上传后将生成一个协作ID
+            支持上传 .ini、.json、.bin、.xlsx、.xls、.xlsm 文件，上传后将生成一个协作ID
           </p>
 
           <div
@@ -39,7 +39,7 @@
           >
             <div class="upload-icon">📁</div>
             <div class="upload-text">点击或拖拽文件到此处</div>
-            <div class="upload-hint">支持 .ini, .json, .bin 文件</div>
+            <div class="upload-hint">支持 .ini, .json, .bin, .xlsx, .xls, .xlsm 文件</div>
           </div>
 
           <input
@@ -47,13 +47,13 @@
             ref="fileInput"
             class="file-input-hidden"
             @change="handleFileSelect"
-            accept=".ini,.json,.bin"
+            accept=".ini,.json,.bin,.xlsx,.xls,.xlsm"
           />
         </template>
 
         <template v-else>
           <p class="form-help" style="margin-bottom: 16px;">
-            上传包含 .ini、.json、.bin 文件的文件夹，支持子目录懒加载
+            上传包含 .ini、.json、.bin、.xlsx、.xls、.xlsm 文件的文件夹，支持子目录懒加载
           </p>
 
           <div
@@ -66,7 +66,7 @@
           >
             <div class="upload-icon">📂</div>
             <div class="upload-text">点击或拖拽文件夹到此处</div>
-            <div class="upload-hint">支持包含 .ini, .json, .bin 文件的文件夹</div>
+            <div class="upload-hint">支持包含 .ini, .json, .bin, .xlsx, .xls, .xlsm 文件的文件夹</div>
           </div>
 
           <input
@@ -336,7 +336,7 @@ function clearPendingFiles() {
   }
 }
 
-const validExtensions = ['.ini', '.json', '.bin']
+const validExtensions = ['.ini', '.json', '.bin', '.xlsx', '.xls', '.xlsm']
 
 function isValidFile(file) {
   const fileName = file.name.toLowerCase()

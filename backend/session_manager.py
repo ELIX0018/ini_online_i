@@ -427,6 +427,10 @@ class SessionManager:
                 if isinstance(node.content, list):
                     return FileParser.bin_to_bytes(node.content)
                 return node.original_bytes
+            elif node.file_type == FileType.EXCEL:
+                if isinstance(node.content, dict):
+                    return FileParser.excel_to_bytes(node.content)
+                return node.original_bytes
             else:
                 content_str = FileParser.to_string(node.content, node.file_type)
                 return content_str.encode('utf-8')
@@ -434,6 +438,10 @@ class SessionManager:
         if session.file_type == FileType.BIN:
             if isinstance(session.content, list):
                 return FileParser.bin_to_bytes(session.content)
+            return session.original_bytes
+        elif session.file_type == FileType.EXCEL:
+            if isinstance(session.content, dict):
+                return FileParser.excel_to_bytes(session.content)
             return session.original_bytes
         else:
             content_str = FileParser.to_string(session.content, session.file_type)
