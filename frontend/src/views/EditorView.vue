@@ -27,6 +27,9 @@
         <button v-if="!store.isFolderSession || localCurrentFileInfo" class="btn btn-success" @click="downloadFile">
           下载文件
         </button>
+        <button v-if="isCurrentFileExcel" class="btn btn-info" @click="exportToCSV">
+          导出CSV
+        </button>
         <button class="btn btn-danger" @click="leaveSession">
           离开
         </button>
@@ -77,6 +80,16 @@
             :content="localFileContent"
             :remote-users="localRemoteUsersForFile"
             :line-locks="localLineLocks"
+            :current-user="store.currentUser"
+            @cursor-change="handleCursorChange"
+            @content-change="handleContentChange"
+          />
+        </div>
+
+        <div v-else-if="localCurrentFileType === 'excel'" class="excel-editor-wrapper">
+          <ExcelEditor
+            :content="localFileContent"
+            :remote-users="localRemoteUsersForFile"
             :current-user="store.currentUser"
             @cursor-change="handleCursorChange"
             @content-change="handleContentChange"
@@ -182,6 +195,7 @@
                 <span v-else-if="item.file_type === 'ini'">📋</span>
                 <span v-else-if="item.file_type === 'json'">📄</span>
                 <span v-else-if="item.file_type === 'bin'">🔢</span>
+                <span v-else-if="item.file_type === 'excel'">📊</span>
                 <span v-else>📄</span>
               </div>
               <div class="file-details-small">
@@ -283,6 +297,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useEditorStore } from '../store'
 import CodeEditor from '../components/CodeEditor.vue'
 import BinaryEditor from '../components/BinaryEditor.vue'
+import ExcelEditor from '../components/ExcelEditor.vue'
 import axios from 'axios'
 
 const route = useRoute()
@@ -341,7 +356,15 @@ const fileTypeLabel = computed(() => {
   if (type === 'ini') return 'INI 配置文件'
   if (type === 'json') return 'JSON 数据文件'
   if (type === 'bin') return '二进制文件'
+  if (type === 'excel') return 'Excel 表格文件'
   return type || '未知'
+})
+
+const isCurrentFileExcel = computed(() => {
+  if (store.isFolderSession && localCurrentFileInfo.value) {
+    return localCurrentFileInfo.value.file_type === 'excel'
+  }
+  return store.fileType === 'excel'
 })
 
 const syncStatusText = computed(() => {
@@ -418,6 +441,31 @@ function downloadFile() {
   }
   
   link.href = `/api/download/${store.fileId}${downloadPath}`
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
+function exportToCSV() {
+  if (!store.fileId) return
+
+  const link = document.createElement('a')
+  let downloadPath = ''
+  let fileName = store.fileName || 'download'
+  
+  if (store.isFolderSession && localCurrentFileInfo.value) {
+    downloadPath = `?path=${encodeURIComponent(localCurrentPath.value)}`
+    fileName = localCurrentFileInfo.value.name
+  }
+  
+  if (fileName.toLowerCase().endsWith(('.xlsx', '.xls', '.xlsm'))) {
+    fileName = fileName.substring(0, fileName.lastIndexOf('.')) + '.csv'
+  } else {
+    fileName = fileName + '.csv'
+  }
+  
+  link.href = `/api/export-csv/${store.fileId}${downloadPath}`
   link.download = fileName
   document.body.appendChild(link)
   link.click()
@@ -606,6 +654,18 @@ watch(() => store.lastContentUpdate, (update) => {
     localFileContent.value = update.content
   }
 }, { deep: true })
+
+watch(() => store.content, (newContent) => {
+  if (!store.isFolderSession) {
+    localFileContent.value = newContent
+  }
+})
+
+watch(() => store.fileType, (newType) => {
+  if (!store.isFolderSession) {
+    localCurrentFileType.value = newType
+  }
+})
 
 onMounted(async () => {
   const fileId = route.params.fileId

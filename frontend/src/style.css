@@ -71,6 +71,15 @@ body {
   background-color: #c82333;
 }
 
+.btn-info {
+  background-color: #17a2b8;
+  color: white;
+}
+
+.btn-info:hover {
+  background-color: #138496;
+}
+
 .btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;

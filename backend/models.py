@@ -8,6 +8,7 @@ class FileType(str, Enum):
     INI = "ini"
     JSON = "json"
     BIN = "bin"
+    EXCEL = "excel"
 
 
 class SessionType(str, Enum):

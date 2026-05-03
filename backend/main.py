@@ -317,10 +317,13 @@ async def update_content(request: UpdateContentRequest):
 
 
 @app.get("/download/{file_id}")
-async def download_file(file_id: str, path: str = None):
+async def download_file(file_id: str, path: str = None, format: str = None):
     session = session_manager.get_session(file_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    
+    if format == "csv":
+        return await export_to_csv(file_id, path)
     
     file_bytes = session_manager.get_file_bytes(file_id, path)
     if not file_bytes:
@@ -338,6 +341,57 @@ async def download_file(file_id: str, path: str = None):
             "Content-Disposition": f"attachment; filename={filename}"
         }
     )
+
+
+async def export_to_csv(file_id: str, path: str = None, sheet_index: int = 0):
+    from models import FileType
+    from file_parser import FileParser
+    
+    session = session_manager.get_session(file_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    content = None
+    filename_base = session.file_name
+    
+    if path:
+        node = session_manager.get_node_by_path(file_id, path)
+        if not node or node.type != FileNodeType.FILE:
+            raise HTTPException(status_code=404, detail="File not found")
+        
+        if node.file_type != FileType.EXCEL:
+            raise HTTPException(status_code=400, detail="Only Excel files can be exported to CSV")
+        
+        content = node.content
+        filename_base = node.name
+    else:
+        if session.file_type != FileType.EXCEL:
+            raise HTTPException(status_code=400, detail="Only Excel files can be exported to CSV")
+        
+        content = session.content
+    
+    if not content or not isinstance(content, dict):
+        raise HTTPException(status_code=500, detail="Invalid Excel content")
+    
+    csv_content = FileParser.excel_to_csv(content, sheet_index)
+    
+    if filename_base.endswith(('.xlsx', '.xls', '.xlsm')):
+        csv_filename = filename_base.rsplit('.', 1)[0] + '.csv'
+    else:
+        csv_filename = filename_base + '.csv'
+    
+    return StreamingResponse(
+        BytesIO(csv_content.encode('utf-8-sig')),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename={csv_filename}"
+        }
+    )
+
+
+@app.get("/export-csv/{file_id}")
+async def export_csv_endpoint(file_id: str, path: str = None, sheet_index: int = 0):
+    return await export_to_csv(file_id, path, sheet_index)
 
 
 @app.websocket("/ws/{file_id}/{user_id}")
